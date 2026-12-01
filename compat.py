@@ -530,6 +530,24 @@ _KEY_NAME = re.compile(
 )
 
 
+def _paste_argument(pane, text):
+    """Write `text` to the pane as one tmux buffer. False if tmux refused.
+
+    `set-buffer` takes the text as an argument, so the same trailing-`;` parser
+    rule as `send-keys` applies: only a `;` at the very end of the argument is
+    eaten. Text that ends in `;` therefore cannot go through here and falls back
+    to the chunked path (which sends each `;` as a `-H 3b` byte).
+    """
+    if text.endswith(";"):
+        return False
+    try:
+        pane.cmd("set-buffer", "--", text)
+        pane.cmd("paste-buffer", "-d", "-t", pane.id)
+    except Exception:  # noqa: BLE001 - fall back to the chunked path
+        return False
+    return True
+
+
 def _send_argument(pane, text):
     """Type `text` as one send-keys argument, never ending it with `;`."""
     if _KEY_NAME.match(text):
@@ -555,11 +573,17 @@ def _send_argument(pane, text):
 def send_keys(pane, *keys):
     """Send keys to a pane (the only supported way to type into one).
 
-    Long strings are typed in bounded chunks with a short settle between them.
-    Handing tmux a few hundred characters at once races the shell's echo loop and
-    corrupts the line silently -- the caller waits for an end marker that *does*
-    arrive, then reads a shell error. Keys that are not plain text (``C-m``,
-    ``Escape`` and friends) are passed through untouched and never chunked.
+    Long strings are handed to tmux as ONE buffer (`set-buffer` +
+    `paste-buffer`). Chunked `send-keys` used to be the only path, and on a slow
+    console the tail of the last chunk was silently dropped: on the HAT's cobalt
+    fixture (2026-12-01) `...; echo STREAM<pid><ms>_END` arrived as
+    `...; echo STREAM<pid><ms>_`, so no end marker was ever printed and every
+    probe waited out its timeout. A single paste is written to the pty as one
+    buffer, so there is no per-chunk echo race to lose characters in. The
+    chunked path stays as the fallback for a tmux that refuses the buffer.
+
+    Keys that are not plain text (``C-m``, ``Escape`` and friends) are passed
+    through untouched and never buffered.
 
     A chunk boundary must not land on a `;`: tmux drops a trailing `;` as a
     command separator, so a long command with a `;` at that column arrived one
@@ -573,6 +597,8 @@ def send_keys(pane, *keys):
     for key in keys:
         if not isinstance(key, str) or len(key) <= _SEND_CHUNK:
             _send_argument(pane, key)
+            continue
+        if _paste_argument(pane, key):
             continue
         start = 0
         while start < len(key):

@@ -340,6 +340,47 @@ def interrupt(pane, attempts=3, settle=2.0, debugging=False):
     return idle()
 
 
+def _typed_line_present(pane, expected_tail, timeout=8.0, poll=0.1):
+    """Is the tail of a just-typed line actually on the pane's input row?
+
+    Read-only, and it WAITS for the echo instead of sampling once: a console
+    that is a serial line (or a VM whose guest is busy) has not drawn the typed
+    characters yet at the instant the bytes are written, so a single read says
+    "missing" for a line that is on its way. The wait is evidence-based -- it
+    returns the moment the row shows the text -- with `timeout` only as the
+    bound.
+
+    The VISIBLE screen only, and only its last non-empty row: that row is the
+    line being typed. Scrollback still holds an earlier attempt's echo (a C-u
+    erases the input row, not the history), so reading `-S` let a stale copy
+    satisfy the check while the current line was empty -- measured on the HAT:
+    the line was typed, a C-u cleared it, the check matched the OLD echo, Enter
+    ran an empty line and the end marker never printed.
+
+    Returns True when the pane cannot be read at all, so an unreadable console
+    falls back to the caller's previous behaviour instead of refusing to type.
+    """
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            target = _pane_target(pane)
+            rc, out, _ = termstate.tmux_source().run(
+                "capture-pane", "-t", target, "-p", "-J")
+        except Exception:  # noqa: BLE001 - a read failure must not block typing
+            return True
+        if rc != 0:
+            return True
+        # Any visible row: on a serial console the echoed text can sit above a
+        # redrawn prompt row, and the caller passes a marker unique to this
+        # attempt, so a match cannot be a stale line from an earlier one.
+        rows = [line for line in out.splitlines() if line.strip()]
+        if any(expected_tail in row for row in rows):
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(poll)
+
+
 def pane_stream(pane, inner_cmd, location=None, attempts=3,
                 scrollback=12000, debugging=False):
     """Run `inner_cmd` in `pane` and return its complete output, verified.
@@ -368,9 +409,33 @@ def pane_stream(pane, inner_cmd, location=None, attempts=3,
                 print(f"{{pane_stream}} attempt {attempt}: {last}")
             continue
         marker = f"STREAM{os.getpid()}{int(time.time() * 1000)}"
-        compat.send_keys(pane, f"echo {marker}_START; "
-                               + _stream_script(inner_cmd)
-                               + f"; echo {marker}_END")
+        # THE TAIL OF A LONG LINE CAN VANISH BEFORE THE SHELL SEES IT.
+        #
+        # `compat.send_keys` chunked long text so a slow console could keep up
+        # with the shell's echo loop; when it still fell behind, the TAIL of the
+        # last chunk was dropped -- measured on the HAT's cobalt fixture
+        # (2026-12-01), where `...; echo STREAM<pid><ms>_END` arrived as
+        # `...; echo STREAM<pid><ms>_`, so no end marker was ever printed and
+        # every probe waited out its timeout and failed with "end marker never
+        # appeared". The command itself had run: the pane was back at a prompt.
+        # `compat.send_keys` now writes a long line as ONE tmux buffer instead of
+        # racing per-chunk echoes.
+        #
+        # The typed line is echoed, so look for it before pressing Enter. The
+        # check is DIAGNOSTIC, not a gate: on a serial console the echo may be
+        # redrawn above a prompt row or arrive after the read window, and
+        # refusing to submit on an unreadable echo turned a working pane into
+        # "the shell never received the whole command line" (measured on the HAT's
+        # cobalt fixture, 2026-12-01). The send itself is the paste above, which
+        # is what removes the truncation risk; this only says so in the log.
+        command = (f"echo {marker}_START; "
+                   + _stream_script(inner_cmd)
+                   + f"; echo {marker}_END")
+        compat.send_keys(pane, command)
+        if not _typed_line_present(pane, f"{marker}_END"):
+            if debugging:
+                print(f"{{pane_stream}} attempt {attempt}: the echo of the "
+                      "command line was not visible before Enter")
         compat.send_keys(pane, "C-m")
         if not wait_untill_msg(pane, f"{marker}_END", timeout=180,
                                time_out=0.5):
@@ -380,8 +445,12 @@ def pane_stream(pane, inner_cmd, location=None, attempts=3,
             continue
 
         target = _pane_target(pane)
+        # -J joins rows the terminal wrapped. Without it a command or a record
+        # split at the pane's width was parsed as two lines, so a record whose
+        # text crossed the boundary counted as junk and `pane_stream` refused a
+        # read that was actually intact.
         rc, out, _ = termstate.tmux_source().run(
-            "capture-pane", "-t", target, "-p", "-S", f"-{scrollback}")
+            "capture-pane", "-t", target, "-p", "-J", "-S", f"-{scrollback}")
         if rc != 0:
             last = "capture-pane failed"
             continue
