@@ -566,7 +566,14 @@ send_keys_to_pane(pane, get_file_content(all_files["test"]))
 
     last_row_send = ""
     for counter, row_to_send in enumerate(content):
-        send_enter = counter != (len(content) - 1) and send_enter_last_row
+        # The LAST row is submitted by the loop too. It used to be excluded and
+        # left to a trailing confirmation that never sends a keystroke, so a
+        # one-line script went to the pane as typed text at the prompt and the
+        # line was never run. Measured 2026-12-02: `panes_from_list(session,
+        # [cmd])` (what scripts/suite_run_session.py does) printed the command
+        # and did nothing -- no error, no output, exit status never produced.
+        is_last = counter == len(content) - 1
+        send_enter = (not is_last) and send_enter_last_row
         if debugging:
             print("{send_keys_to_pane}", end=", ")
             print(f"row_to_send = {row_to_send}", end="; ")
@@ -622,7 +629,7 @@ send_keys_to_pane(pane, get_file_content(all_files["test"]))
                 print('Unchecked, it\'s empty.')
         elif unchecked > 0:
             compat.send_keys(pane, row_to_send)
-            if send_enter:
+            if send_enter or (is_last and row_to_send.strip()):
                 compat.send_keys(pane, "C-m")
                 time.sleep(time_out_unchecked)
             if debugging:
@@ -671,6 +678,12 @@ def _confirm_submitted(pane, typed, timeout=2.0, poll=0.05):
     needle = typed.strip()
     if not needle:
         return
+    # A row longer than the pane is wrapped by the terminal, so the last
+    # visible line holds only the TAIL of the text. Comparing the whole needle
+    # therefore never matched a long command and the check returned instantly
+    # -- the one case it exists to catch (a queued, unsubmitted line) went
+    # unnoticed (measured 2026-12-02 on a suite command).
+    tail = needle[-min(len(needle), 48):]
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         lines = [ln.rstrip() for ln in compat.capture_pane(pane)]
@@ -681,7 +694,7 @@ def _confirm_submitted(pane, typed, timeout=2.0, poll=0.05):
         last = lines[-1].strip()
         # Still queued: the typed text is the last thing on screen, with the
         # prompt immediately before it and nothing after.
-        if needle in last:
+        if tail in last:
             time.sleep(poll)
             continue
         return
@@ -1421,6 +1434,17 @@ def wait_pane_idle(pane, timeout=3600.0, poll=0.25, debugging=False,
     start = time.monotonic()
     seen_busy = False
     while time.monotonic() < deadline:
+        # A REMOTE-SHELL CLIENT IS THE JOB. `ssh host './run-all-tests.sh'`
+        # parks in `poll_schedule_timeout` -- a read -- so process state says
+        # READY minutes into the sweep while the far side is still working
+        # (measured 2026-12-02, 288-case CPM sweep). Treating that as finished
+        # reports a verdict nobody produced, and the caller's next command is
+        # typed into the *remote command's stdin*. So the pane is finished only
+        # when the client that started it is gone.
+        if termstate.is_remote_session(target):
+            seen_busy = True
+            time.sleep(poll)
+            continue
         # A terminal host can only be judged by its screen, so the probe is
         # mandatory there; elsewhere process state is the whole answer and the
         # probe would needlessly type an empty Enter into an ordinary shell.
@@ -1516,9 +1540,13 @@ def checked_cmd(pane,
     # (BUG-checked-cmd-concatenates-onto-the-previous-command, measured
     # 2026-11-12). C-u clears whatever is on the line; it is harmless when empty.
     compat.send_keys(pane, "C-u")
-    compat.send_keys(pane, row_to_send)
-    compat.send_keys(pane, "C-m")
 
+    # THE COMMAND IS SENT ONCE, BELOW, FRAMED BY ITS MARKERS. It used to be
+    # typed here AND inside the marker line, so every `checked_cmd` command ran
+    # twice: measured 2026-12-02, `echo ONCE_MARKER` appeared twice on the pane
+    # and a sweep through this path would have run its whole suite twice, with
+    # the two runs racing each other over the same scratch directories.
+    #
     # Wait for the command to complete: the prompt must go away and come back.
     #
     # Testing "is the shell ready" alone is not enough -- it is ready the instant

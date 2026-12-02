@@ -581,6 +581,42 @@ def _is_terminal_host(comm: str | None) -> bool:
     return any(name.startswith(h) for h in TERMINAL_HOSTS)
 
 
+# Programs that *are* a remote terminal: the pane is a local `ssh`/`mosh`
+# client whose tty it can read at any moment. An ssh client parks in
+# `poll_schedule_timeout`, which is a READ_WCHAN, so process state calls the
+# pane READY for the whole life of the command on the far side.
+#
+# Measured 2026-12-02: a 288-case sweep started as `ssh <host>
+# './run-all-tests.sh'` reported READY minutes in, with most cases still to go.
+# The damage is not just a wrong verdict: the caller's next `send_keys` lands on
+# the *remote command's stdin*, and a pane_stream typed that way was captured
+# mid-sweep here (the remote suite kept running, so nothing proved it).
+#
+# A screen probe does not settle it either -- there is no local prompt to
+# recognise until the far side's own job ends -- so the rule is the process
+# one: a pane whose foreground process is one of these is finished only when
+# that process is gone.
+REMOTE_SHELLS = ("ssh", "mosh-client", "mosh")
+
+
+def _is_remote_shell(comm: str | None) -> bool:
+    if not comm:
+        return False
+    # Exact names: `ssh-keygen`/`sshd` are not clients, and `ssh-askpass` is an
+    # X helper that must not make an ordinary shell look busy.
+    return comm.lstrip(".") in REMOTE_SHELLS
+
+
+def is_remote_session(target: str) -> bool:
+    """True when the pane's foreground process is a remote-shell client.
+
+    Used by `wait_pane_idle` (a remote session is the job itself), not by
+    `at_end`, which keeps answering "is something on this tty reading input"
+    for callers that do want to type into an ssh pane.
+    """
+    return _is_remote_shell(pane_state(target).comm)
+
+
 # Programs that take over the tty to page through text: `git log`, `man`, a
 # `--help` that is longer than the screen. They *are* blocked reading the tty,
 # so process state alone reports READY -- but a shell command typed into one is

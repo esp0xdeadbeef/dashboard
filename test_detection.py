@@ -965,10 +965,12 @@ class WaitPaneIdle(unittest.TestCase):
         saved = {
             "at_end": main_tdashboard.at_end,
             "is_terminal_host": termstate.is_terminal_host,
+            "is_remote_session": termstate.is_remote_session,
             "launcher_exited": termstate.launcher_exited,
             "capture_pane": main_tdashboard.compat.capture_pane,
             "describe": termstate.describe,
         }
+        termstate.is_remote_session = lambda t: False
         main_tdashboard.at_end = fake_at_end
         termstate.is_terminal_host = lambda t: terminal_host
         termstate.launcher_exited = lambda t, **kw: launcher
@@ -978,6 +980,8 @@ class WaitPaneIdle(unittest.TestCase):
         self.addCleanup(setattr, main_tdashboard, "at_end", saved["at_end"])
         self.addCleanup(setattr, termstate, "is_terminal_host",
                         saved["is_terminal_host"])
+        self.addCleanup(setattr, termstate, "is_remote_session",
+                        saved["is_remote_session"])
         self.addCleanup(setattr, termstate, "launcher_exited",
                         saved["launcher_exited"])
         self.addCleanup(setattr, termstate, "describe", saved["describe"])
@@ -998,6 +1002,7 @@ class WaitPaneIdle(unittest.TestCase):
         real_at = main_tdashboard.at_end
         real_cap = main_tdashboard.compat.capture_pane
         real_host = termstate.is_terminal_host
+        real_remote = termstate.is_remote_session
         real_launch = termstate.launcher_exited
         seen = {"n": 0}
 
@@ -1009,10 +1014,12 @@ class WaitPaneIdle(unittest.TestCase):
         main_tdashboard.compat.capture_pane = (
             lambda pane, start=None, end=None: screen)
         termstate.is_terminal_host = lambda t: False
+        termstate.is_remote_session = lambda t: False
         termstate.launcher_exited = lambda t, **kw: None
         self.addCleanup(setattr, main_tdashboard, "at_end", real_at)
         self.addCleanup(setattr, main_tdashboard.compat, "capture_pane", real_cap)
         self.addCleanup(setattr, termstate, "is_terminal_host", real_host)
+        self.addCleanup(setattr, termstate, "is_remote_session", real_remote)
         self.addCleanup(setattr, termstate, "launcher_exited", real_launch)
 
         class Pane:
@@ -1042,13 +1049,16 @@ class WaitPaneIdle(unittest.TestCase):
         real_at = main_tdashboard.at_end
         real_cap = main_tdashboard.compat.capture_pane
         real_host = termstate.is_terminal_host
+        real_remote = termstate.is_remote_session
         real_launch = termstate.launcher_exited
         main_tdashboard.at_end = lambda pane, **kw: True
         termstate.is_terminal_host = lambda t: False
+        termstate.is_remote_session = lambda t: False
         termstate.launcher_exited = lambda t, **kw: None
         self.addCleanup(setattr, main_tdashboard, "at_end", real_at)
         self.addCleanup(setattr, main_tdashboard.compat, "capture_pane", real_cap)
         self.addCleanup(setattr, termstate, "is_terminal_host", real_host)
+        self.addCleanup(setattr, termstate, "is_remote_session", real_remote)
         self.addCleanup(setattr, termstate, "launcher_exited", real_launch)
 
         class Pane:
@@ -1079,6 +1089,7 @@ class WaitPaneIdle(unittest.TestCase):
         real_at = main_tdashboard.at_end
         real_cap = main_tdashboard.compat.capture_pane
         real_host = termstate.is_terminal_host
+        real_remote = termstate.is_remote_session
         real_launch = termstate.launcher_exited
         seq = list(screens)
 
@@ -1089,10 +1100,12 @@ class WaitPaneIdle(unittest.TestCase):
         main_tdashboard.compat.capture_pane = (
             lambda pane, start=None, end=None: seq.pop(0) if seq else ["\u2514\u2500[%]"])
         termstate.is_terminal_host = lambda t: False
+        termstate.is_remote_session = lambda t: False
         termstate.launcher_exited = lambda t, **kw: None
         self.addCleanup(setattr, main_tdashboard, "at_end", real_at)
         self.addCleanup(setattr, main_tdashboard.compat, "capture_pane", real_cap)
         self.addCleanup(setattr, termstate, "is_terminal_host", real_host)
+        self.addCleanup(setattr, termstate, "is_remote_session", real_remote)
         self.addCleanup(setattr, termstate, "launcher_exited", real_launch)
 
         class Pane:
@@ -1127,6 +1140,7 @@ class WaitPaneIdle(unittest.TestCase):
         real_at = main_tdashboard.at_end
         real_cap = main_tdashboard.compat.capture_pane
         real_host = termstate.is_terminal_host
+        real_remote = termstate.is_remote_session
         real_launch = termstate.launcher_exited
         seen = {"n": 0}
 
@@ -1138,10 +1152,12 @@ class WaitPaneIdle(unittest.TestCase):
         main_tdashboard.compat.capture_pane = (
             lambda pane, start=None, end=None: screen)
         termstate.is_terminal_host = lambda t: False
+        termstate.is_remote_session = lambda t: False
         termstate.launcher_exited = lambda t, **kw: None
         self.addCleanup(setattr, main_tdashboard, "at_end", real_at)
         self.addCleanup(setattr, main_tdashboard.compat, "capture_pane", real_cap)
         self.addCleanup(setattr, termstate, "is_terminal_host", real_host)
+        self.addCleanup(setattr, termstate, "is_remote_session", real_remote)
         self.addCleanup(setattr, termstate, "launcher_exited", real_launch)
 
         class Pane:
@@ -1174,11 +1190,14 @@ class WaitPaneIdle(unittest.TestCase):
             lambda pane, start=None, end=None: ["$ "])
         real_host = termstate.is_terminal_host
         termstate.is_terminal_host = lambda t: False
+        real_remote = termstate.is_remote_session
+        termstate.is_remote_session = lambda t: False
         real_launch = termstate.launcher_exited
         termstate.launcher_exited = lambda t, **kw: None
         self.addCleanup(setattr, main_tdashboard, "at_end", real)
         self.addCleanup(setattr, main_tdashboard.compat, "capture_pane", real_cap)
         self.addCleanup(setattr, termstate, "is_terminal_host", real_host)
+        self.addCleanup(setattr, termstate, "is_remote_session", real_remote)
         self.addCleanup(setattr, termstate, "launcher_exited", real_launch)
 
         class Pane:
@@ -1202,6 +1221,57 @@ class WaitPaneIdle(unittest.TestCase):
         with self.assertRaises(main_tdashboard.PaneBusy):
             self._run_with([False] * 100000)
 
+    def test_remote_shell_client_is_the_job_not_a_prompt(self):
+        """An `ssh host './sweep.sh'` pane is not finished until ssh exits.
+
+        An ssh client parks in `poll_schedule_timeout`, a READ_WCHAN, so
+        process state calls the pane READY for the whole sweep. Measured
+        2026-12-02 on the CPM suite: the waiter returned minutes in, with
+        hundreds of cases still to run, and the caller's next typed command
+        landed on the *remote command's stdin*. `at_end` still answers READY
+        here on purpose -- that is what makes it useful for typing into an ssh
+        pane -- so the guard belongs in `wait_pane_idle`, which is what this
+        pins: the loop must keep waiting while the client is the foreground
+        process, and only a pane whose foreground is back to the shell counts.
+        """
+        seen = {"ready": 0}
+
+        def fake_at_end(pane, **kw):
+            seen["ready"] += 1
+            return True
+
+        real_at = main_tdashboard.at_end
+        real_remote = termstate.is_remote_session
+        real_host = termstate.is_terminal_host
+        real_launch = termstate.launcher_exited
+        real_cap = main_tdashboard.compat.capture_pane
+        main_tdashboard.at_end = fake_at_end
+        # Two samples still inside ssh, then the client exits.
+        remote_seq = [True, True, False]
+        termstate.is_remote_session = (
+            lambda t: remote_seq.pop(0) if remote_seq else False)
+        termstate.is_terminal_host = lambda t: False
+        termstate.launcher_exited = lambda t, **kw: None
+        main_tdashboard.compat.capture_pane = (
+            lambda pane, start=None, end=None: ["done"])
+        self.addCleanup(setattr, main_tdashboard, "at_end", real_at)
+        self.addCleanup(setattr, termstate, "is_remote_session", real_remote)
+        self.addCleanup(setattr, termstate, "is_terminal_host", real_host)
+        self.addCleanup(setattr, termstate, "launcher_exited", real_launch)
+        self.addCleanup(setattr, main_tdashboard.compat, "capture_pane", real_cap)
+
+        class Pane:
+            pane_id = "%0"
+
+        out = main_tdashboard.wait_pane_idle(Pane(), timeout=5, poll=0.01,
+                                             grace=0)
+        self.assertEqual(out, "done")
+        self.assertGreaterEqual(
+            seen["ready"], 1,
+            "the loop must not report a verdict while the ssh client is running"
+        )
+        self.assertFalse(remote_seq, "the pending remote samples were consumed")
+
     def test_terminal_host_is_judged_by_probe_not_process_state(self):
         """A booting guest must not be reported idle just because QEMU blocks.
 
@@ -1221,6 +1291,8 @@ class WaitPaneIdle(unittest.TestCase):
         main_tdashboard.at_end = fake_at_end
         real_host = termstate.is_terminal_host
         termstate.is_terminal_host = lambda t: True
+        real_remote = termstate.is_remote_session
+        termstate.is_remote_session = lambda t: False
         real_launch = termstate.launcher_exited
         termstate.launcher_exited = lambda t, **kw: None
         real_cap = main_tdashboard.compat.capture_pane
@@ -1228,6 +1300,7 @@ class WaitPaneIdle(unittest.TestCase):
             lambda pane, start=None, end=None: ["root@guest:~# "])
         self.addCleanup(setattr, main_tdashboard, "at_end", real)
         self.addCleanup(setattr, termstate, "is_terminal_host", real_host)
+        self.addCleanup(setattr, termstate, "is_remote_session", real_remote)
         self.addCleanup(setattr, termstate, "launcher_exited", real_launch)
         self.addCleanup(setattr, main_tdashboard.compat, "capture_pane", real_cap)
 
@@ -1242,30 +1315,50 @@ class WaitPaneIdle(unittest.TestCase):
 
 
 class SendKeysChunking(unittest.TestCase):
-    """A long line must be typed in bounded chunks, not all at once.
+    """A long line goes as ONE tmux buffer, with bounded chunks as fallback.
 
-    `tmux send-keys` writes the whole string into the pty in one go; past a few
-    hundred bytes the shell's echo loop races the write and two writers interleave
-    into the same row (measured 2026-11-13: a ~300-byte pane_stream command
-    arrived with its base64 stage overwritten by the end marker, which repeated
-    seven times, and the command's stdout died with BrokenPipeError). The
-    corruption is silent -- the end marker still arrives.
+    Chunked `send-keys` used to be the only path, and on a slow console the tail
+    of the last chunk was silently dropped: on the HAT's cobalt fixture
+    (2026-12-01) `...; echo STREAM<pid><ms>_END` arrived as
+    `...; echo STREAM<pid><ms>_`, so no end marker was ever printed and every
+    probe waited out its timeout. The implementation now writes the line as one
+    tmux buffer (`set-buffer` + `paste-buffer`); the chunked path remains for a
+    tmux that refuses the buffer, and these cases pin BOTH paths -- the fakes
+    below give the pane an `id`, without which `paste-buffer -t <pane>` raised
+    AttributeError, the buffer path silently fell back, and the chunk tests
+    passed by measuring the fallback they were not testing.
     """
 
-    def _fake_pane(self, sent):
+    def _fake_pane(self, sent, refuses_buffer=False):
         class Pane:
+            id = "%9"
+
             def cmd(self, *args):
+                if refuses_buffer and args and args[0] in ("set-buffer",
+                                                           "paste-buffer"):
+                    raise RuntimeError("tmux refused the buffer")
                 sent.append(args)
                 return None
         return Pane()
 
-    def test_long_text_is_chunked(self):
+    def test_long_text_is_one_buffer(self):
         sent = []
         pane = self._fake_pane(sent)
-        main_tdashboard.compat.send_keys(pane, "A" * 300)
+        text = "A" * 300
+        main_tdashboard.compat.send_keys(pane, text)
+        self.assertEqual(
+            sent,
+            [("set-buffer", "--", text), ("paste-buffer", "-d", "-t", "%9")],
+            "a long line must be pasted as one buffer, not typed chunk by chunk")
+
+    def test_a_tmux_that_refuses_the_buffer_still_gets_the_line(self):
+        sent = []
+        pane = self._fake_pane(sent, refuses_buffer=True)
+        text = "A" * 300
+        main_tdashboard.compat.send_keys(pane, text)
         chunks = [a[-1] for a in sent]
-        self.assertGreater(len(chunks), 1, "a long line must be sent in chunks")
-        self.assertEqual("".join(chunks), "A" * 300,
+        self.assertGreater(len(chunks), 1, "the fallback must chunk the line")
+        self.assertEqual("".join(chunks), text,
                          "chunking must not lose or reorder characters")
         self.assertTrue(all(len(c) <= 200 for c in chunks))
 
@@ -1294,7 +1387,7 @@ class SendKeysChunking(unittest.TestCase):
         timeout -- the dashboard looked hung. The chunk is extended instead.
         """
         sent = []
-        pane = self._fake_pane(sent)
+        pane = self._fake_pane(sent, refuses_buffer=True)
         text = "A" * 119 + ";" + "B" * 100
         main_tdashboard.compat.send_keys(pane, text)
         chunks = [a[-1] for a in sent]
@@ -1312,7 +1405,7 @@ class SendKeysChunking(unittest.TestCase):
         `--` ends option parsing for the text argument.
         """
         sent = []
-        pane = self._fake_pane(sent)
+        pane = self._fake_pane(sent, refuses_buffer=True)
         # Boundary at 120 with a chunk that starts with `-n`.
         text = "A" * 118 + " " + "-n 'dport 53' | head -20"
         main_tdashboard.compat.send_keys(pane, text)
@@ -1334,6 +1427,93 @@ class SendKeysChunking(unittest.TestCase):
         main_tdashboard.compat.send_keys(pane, "echo a;")
         self.assertEqual(sent, [("send-keys", "--", "echo a"),
                                 ("send-keys", "-H", "3b")])
+
+
+class ScriptSubmission(unittest.TestCase):
+    """A script's last line must be RUN, exactly once.
+
+    Two silent no-ops measured 2026-12-02 while driving the network repo suites:
+
+      * `panes_from_list(session, [cmd])` (what scripts/suite_run_session.py
+        does) typed the one-line command and never sent Enter. There was no
+        error, no output and no exit status: the line sat at the prompt while
+        the caller waited on a sweep that had not started.
+      * `checked_cmd` typed the command twice -- once bare, then again inside
+        its marker line -- so `echo ONCE_MARKER` printed twice. A repository
+        suite driven through it would run twice, racing its own scratch.
+
+    Both are pinned here on the send path itself, because that is where the
+    keystrokes are decided.
+    """
+
+    def _recording_pane(self, sent):
+        class Pane:
+            pane_id = "%9"
+            id = "%9"
+
+            def cmd(self, *args):
+                sent.append(args)
+                return None
+        return Pane()
+
+    def setUp(self):
+        self.sent = []
+        self.real_at = main_tdashboard.at_end
+        self.real_cap = main_tdashboard.compat.capture_pane
+        self.real_pane_capture = main_tdashboard.pane_capture
+        self.real_wait = main_tdashboard.wait_untill_msg
+        main_tdashboard.at_end = lambda pane, **kw: True
+        # Empty screen: nothing is queued, so _confirm_submitted returns at once.
+        # BOTH capture paths are stubbed: `wait_untill_msg` and `checked_cmd`
+        # read `pane_capture`, while `_confirm_submitted` reads
+        # `compat.capture_pane`, and a fake pane id makes the real one spin
+        # forever on a pane that does not exist.
+        main_tdashboard.compat.capture_pane = (
+            lambda pane, start=None, end=None: [])
+        main_tdashboard.pane_capture = (
+            lambda pane, **kw: [])
+        self.addCleanup(setattr, main_tdashboard, "at_end", self.real_at)
+        self.addCleanup(setattr, main_tdashboard.compat, "capture_pane",
+                        self.real_cap)
+        self.addCleanup(setattr, main_tdashboard, "pane_capture",
+                        self.real_pane_capture)
+        self.addCleanup(setattr, main_tdashboard, "wait_untill_msg",
+                        self.real_wait)
+
+    # panes_from_list seeds an "unchecked" marker line ahead of the command, so
+    # the command row goes down the unchecked path. Mirroring it here is the
+    # point: the bare path would go through checked_cmd and test something else.
+    UNCHECKED = "# skip check comming = 99999 #all unchecked\n"
+
+    def test_one_line_script_is_submitted(self):
+        pane = self._recording_pane(self.sent)
+        main_tdashboard.send_keys_to_pane(
+            pane, self.UNCHECKED + "echo LAST_LINE_42")
+        texts = [a[-1] for a in self.sent
+                 if a and a[0] == "send-keys" and a[1] == "--"]
+        self.assertIn("echo LAST_LINE_42", "".join(texts),
+                      f"the script was never typed: {self.sent!r}")
+        self.assertIn(("send-keys", "C-m"), self.sent,
+                      "the last line of a script must be submitted with Enter")
+
+    def test_script_ending_in_a_newline_is_not_double_submitted(self):
+        pane = self._recording_pane(self.sent)
+        main_tdashboard.send_keys_to_pane(pane, self.UNCHECKED + "echo ONE\n")
+        enters = [a for a in self.sent if a == ("send-keys", "C-m")]
+        self.assertEqual(len(enters), 1,
+                         f"exactly one Enter for one line: {self.sent!r}")
+
+    def test_checked_cmd_runs_the_command_once(self):
+        pane = self._recording_pane(self.sent)
+        main_tdashboard.wait_untill_msg = lambda *a, **kw: True
+        self.addCleanup(setattr, main_tdashboard, "wait_untill_msg",
+                        self.real_wait)
+        main_tdashboard.checked_cmd(pane, "echo ONCE_MARKER", "",
+                                    complete_timeout=1)
+        joined = " ".join(a[-1] for a in self.sent if a)
+        self.assertEqual(joined.count("echo ONCE_MARKER"), 1,
+                         "the command must be sent exactly once: "
+                         f"{self.sent!r}")
 
 
 class CompatReExportsPrimitive(unittest.TestCase):
