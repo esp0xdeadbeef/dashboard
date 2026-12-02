@@ -418,12 +418,28 @@ def process_chain(shell_pid: int) -> list[int]:
     seen = {shell_pid}
     while True:
         cur = chain[-1]
-        kids = [k for k in _children(cur) if _proc_stat(k)]
-        if not kids:
+        # READ EACH CHILD ONCE, AND TOLERATE ONE THAT IS ALREADY GONE.
+        #
+        # A pid can exit between `_children` listing it and `_proc_stat` reading
+        # /proc/<pid>/stat. The old filter called `_proc_stat(k)` and then
+        # subscripted the SAME call's result again for `tpgid`, so a child that
+        # died in between produced
+        #
+        #   TypeError: 'NoneType' object is not subscriptable
+        #
+        # and took the whole caller down (measured 2026-12-02: `hat-isp.py start
+        # cobalt` crashed in `at_end` -> `is_terminal_host` -> `pane_state` while
+        # the guest build was running, so a HAT run died on its own bookkeeping).
+        live = []
+        for kid in _children(cur):
+            stat = _proc_stat(kid)
+            if stat is not None:
+                live.append((kid, stat))
+        if not live:
             break
         # Prefer a child in the foreground process group.
-        fg = [k for k in kids if _proc_stat(k)["tpgid"] == tpgid]
-        nxt = (fg or kids)[0]
+        fg = [kid for kid, stat in live if stat["tpgid"] == tpgid]
+        nxt = (fg or [kid for kid, _ in live])[0]
         if nxt in seen:
             break
         seen.add(nxt)
