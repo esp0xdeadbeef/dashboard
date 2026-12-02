@@ -6,6 +6,7 @@ available in the pane (`=== suite exit=<n>`) without depending on gh.
 """
 
 import os
+import shlex
 
 REPO = os.environ.get("SUITE_REPO", os.path.expanduser("~/github/network-labs"))
 # Several repositories are swept at once while one dashboard drives them, so the
@@ -15,13 +16,29 @@ REPO = os.environ.get("SUITE_REPO", os.path.expanduser("~/github/network-labs"))
 NAME = os.environ.get("SUITE_SESSION", "suite")
 
 
+def _forwarded_env():
+    """The sweep knobs this dashboard was given, as `K=V` shell words.
+
+    They used to stop at the dashboard process: the pane's shell got only
+    NETWORK_REPO_DIRECT_TEST_OK, so a caller that asked for TEST_FAIL_FAST=0 to
+    collect every failure still got the local fail-fast default (measured
+    2026-12-02: 194 discovered, 46 cancelled after the first failure).
+    """
+    words = []
+    for name in ("TEST_JOBS", "TEST_FAIL_FAST", "TEST_TIMEOUT_SECONDS", "TMPDIR"):
+        value = os.environ.get(name)
+        if value:
+            words.append(f"{name}={shlex.quote(value)}")
+    return (" ".join(words) + " ") if words else ""
+
+
 def spawn_suite():
     session = renew_session(NAME)
     panes_from_list(
         session,
         [
             f"cd {REPO} && "
-            f"NETWORK_REPO_DIRECT_TEST_OK=1 ./run-all-tests.sh; "
+            f"{_forwarded_env()}NETWORK_REPO_DIRECT_TEST_OK=1 ./run-all-tests.sh; "
             f"printf '\\n=== suite exit=%s\\n' \"$?\""
         ],
         start_directory=REPO,
