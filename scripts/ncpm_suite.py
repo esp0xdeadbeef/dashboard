@@ -21,6 +21,7 @@ is a different filesystem from the disk-backed tree the cases actually need.
 """
 
 import os
+import shlex
 
 HOST = os.environ.get("SUITE_HOST", "100.64.0.13")
 DIR = os.environ.get(
@@ -38,6 +39,22 @@ def spawn_suite():
     )
 
 
+def _forwarded_env():
+    """The sweep knobs this dashboard was given, as `K=V` shell words.
+
+    They stopped at the dashboard process before: the remote shell got only
+    NETWORK_REPO_DIRECT_TEST_OK, so a caller asking for TEST_FAIL_FAST=0 to
+    collect every failure still got fail-fast (measured 2026-12-02: a 333-case
+    CPM sweep stopped after the first failure and cancelled 38 cases).
+    """
+    words = []
+    for name in ("TEST_JOBS", "TEST_FAIL_FAST", "TEST_TIMEOUT_SECONDS"):
+        value = os.environ.get(name)
+        if value:
+            words.append(f"{name}={shlex.quote(value)}")
+    return (" ".join(words) + " ") if words else ""
+
+
 def _suite_command():
     # TMPDIR IS SET EXPLICITLY AND IT IS NOT THE CHECKOUT. The sweep stages
     # per-case scratch under it; leaving it unset made test.sh fall back to a
@@ -45,7 +62,7 @@ def _suite_command():
     # a directory gets that one -- name a disk-backed one, outside the tree.
     inner = (
         f"mkdir -p /var/tmp/ncpm-tmp && cd {DIR} && "
-        f"TMPDIR=/var/tmp/ncpm-tmp NETWORK_REPO_DIRECT_TEST_OK=1 "
+        f"TMPDIR=/var/tmp/ncpm-tmp {_forwarded_env()}NETWORK_REPO_DIRECT_TEST_OK=1 "
         f"./run-all-tests.sh > {OUT} 2>&1; rc=$?; "
         f"grep -E '^Results:' {OUT} || tail -5 {OUT}; "
         f"echo SUITE_RC=$rc"
