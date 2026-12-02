@@ -482,7 +482,40 @@ def pane_stream(pane, inner_cmd, location=None, attempts=3,
                 continue
             records[int(seq)] = (payload, int(total))
 
+        # A STREAM THAT CANNOT FIT THE READ WINDOW IS NOT FIXED BY RETRYING.
+        #
+        # Every retry re-runs the command, re-renders the same bytes into the
+        # same bounded scrollback, and loses the same earliest records -- so an
+        # output larger than `scrollback` is a slow infinite loop, not a flaky
+        # read. Measured 2026-12-02: `hat-packet-path.py` captured a full
+        # per-container `nft list ruleset` + routes dump and the dashboard re-ran
+        # the whole capture on every attempt, over and over.
+        #
+        # The command's own framing tells us which case this is: the START marker
+        # missing from the window, or a record count at/over the window size, is
+        # *structural*, and no retry can help. Say so and leave it to the caller
+        # to bound the command (`| head -n 200`) or raise `scrollback`.
+        window_records = None
+        if not ends:
+            window_records = "the end marker was not in the read window"
+        elif not starts:
+            window_records = "the start marker had already scrolled out"
+        if window_records is not None:
+            raise compat.CompatError(
+                f"pane_stream: {inner_cmd!r} produced more output than the "
+                f"{scrollback}-line read window can hold ({window_records}); "
+                "refusing to re-run it. Bound the command (e.g. `| head -n 200`) "
+                "or raise scrollback.")
+
         totals = {t for _, t in records.values()}
+        if len(totals) == 1:
+            _total_seen = next(iter(totals))
+            if _total_seen + 2 >= scrollback:
+                raise compat.CompatError(
+                    f"pane_stream: {inner_cmd!r} produced {_total_seen} records, "
+                    f"which does not fit the {scrollback}-line read window; "
+                    "refusing to re-run it. Bound the command (e.g. `| head -n 200`) "
+                    "or raise scrollback.")
         if len(totals) != 1:
             # Zero records means the command produced nothing (or failed);
             # several different totals means records from different attempts

@@ -1516,6 +1516,82 @@ class ScriptSubmission(unittest.TestCase):
                          f"{self.sent!r}")
 
 
+class PaneStreamTooLarge(unittest.TestCase):
+    """An oversized stream is refused ONCE, not re-run forever.
+
+    `pane_stream` frames the command's output into numbered records and reads them
+    back from the pane's scrollback. When the output is larger than that window the
+    earliest records are gone, and the old code treated that exactly like a flaky
+    read: it retried, which re-ran the WHOLE command and lost the same records
+    again. Measured 2026-12-02: a per-container `nft list ruleset` + routes capture
+    re-ran the entire capture on every attempt, indefinitely.
+
+    A structural overflow is not retryable, so it must raise immediately and the
+    command must have run exactly once.
+    """
+
+    def test_oversized_stream_raises_without_rerunning(self):
+        import base64
+        import hashlib
+
+        pane = mock.MagicMock()
+        pane.pane_id = "%0"
+        payload = base64.b64encode(b"x").decode()
+        # The record digest is taken over the payload RE-ENCODED to base64, which
+        # is what the shell side hashes (see _stream_script).
+        digest = hashlib.md5(base64.b64encode(payload.encode())).hexdigest()[:8]
+
+        runs = {"send": 0, "wait": 0}
+        marker = {"value": "STREAM0"}
+
+        class FakeTmux:
+            def run(self, *args):
+                body = [
+                    f"{marker['value']}_START",
+                    f"20000:20000:{payload}:{digest}",
+                    f"{marker['value']}_END",
+                ]
+                return 0, "\n".join(body) + "\n", ""
+
+        real_send = main_tdashboard.compat.send_keys
+
+        def fake_send(pane, text, *rest):
+            import re as _re
+            hit = _re.search(r"(STREAM\d+)", text)
+            if hit:
+                marker["value"] = hit.group(1)
+                runs["send"] += 1
+            return None
+
+        self.addCleanup(setattr, main_tdashboard.compat, "send_keys", real_send)
+        main_tdashboard.compat.send_keys = fake_send
+
+        self.addCleanup(setattr, termstate, "tmux_source", termstate.tmux_source)
+        self.addCleanup(setattr, main_tdashboard, "wait_untill_msg",
+                        main_tdashboard.wait_untill_msg)
+        self.addCleanup(setattr, main_tdashboard, "_wait_for_prompt",
+                        main_tdashboard._wait_for_prompt)
+        self.addCleanup(setattr, main_tdashboard, "_typed_line_present",
+                        main_tdashboard._typed_line_present)
+
+        termstate.tmux_source = lambda: FakeTmux()
+        main_tdashboard._wait_for_prompt = lambda pane, **kw: True
+        main_tdashboard._typed_line_present = lambda pane, expected, **kw: True
+
+        def fake_wait(pane, message, **kw):
+            runs["wait"] += 1
+            return True
+
+        main_tdashboard.wait_untill_msg = fake_wait
+
+        with self.assertRaises(main_tdashboard.compat.CompatError) as raised:
+            main_tdashboard.pane_stream(pane, "nft list ruleset", scrollback=12000)
+        self.assertIn("does not fit", str(raised.exception))
+        self.assertEqual(runs["wait"], 1,
+                         "the command must run once; a retry re-renders the same "
+                         "oversized stream")
+
+
 class CompatReExportsPrimitive(unittest.TestCase):
     """`compat.wait_pane_idle` / `compat.PaneBusy` must stay importable.
 
