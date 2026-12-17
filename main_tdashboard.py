@@ -240,7 +240,13 @@ def _stream_script(inner_cmd):
         # command that ends without a trailing newline (`printf %s 301`, a
         # `curl -w '%{http_code}'`) produced "301__RC__0" and the status was
         # never stripped. Measured 2026-11-28 on the HAT's https probe.
-        f"{{ {{ {inner_cmd}; }}; printf '\\n__RC__%s\\n' \"$?\"; }} "
+        # 2>&1 so the command's stderr is captured into the same base64 stream.
+        # Without it, a failing command (e.g. `ip link ...`: `Error: argument
+        # "tmp-clients-patch" is wrong: "name" not a valid ifname`) wrote its
+        # error straight to the terminal, the stream carried only `__RC__1`,
+        # and pane_stream reported "exited 1 and printed nothing" -- retrying
+        # blindly instead of returning the actual error.
+        f"{{ {{ {inner_cmd}; }}; printf '\\n__RC__%s\\n' \"$?\"; }} 2>&1 "
         "| base64 -w 60 > /tmp/.dash_stream; "
         "n=$(wc -l < /tmp/.dash_stream); i=0; "
         "while read -r l; do i=$((i+1)); "

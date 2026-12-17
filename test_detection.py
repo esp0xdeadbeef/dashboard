@@ -21,6 +21,8 @@ from unittest import mock
 import base64
 import re
 import hashlib
+import shutil
+import subprocess
 
 import main_tdashboard
 import prompts
@@ -1652,10 +1654,10 @@ class StreamScriptGrouping(unittest.TestCase):
     def test_semicolons_are_grouped_under_one_pipe(self):
         script = main_tdashboard._stream_script("echo A; echo B")
         self.assertIn("{ { echo A; echo B; }; printf '\\n__RC__%s\\n' \"$?\"; } "
-                      "| base64", script)
+                      "2>&1 | base64", script)
 
     def test_a_single_command_is_still_grouped(self):
-        self.assertIn("{ { true; }; printf '\\n__RC__%s\\n' \"$?\"; } | base64",
+        self.assertIn("{ { true; }; printf '\\n__RC__%s\\n' \"$?\"; } 2>&1 | base64",
                       main_tdashboard._stream_script("true"))
 
     def test_exit_status_is_emitted_after_the_command(self):
@@ -1664,6 +1666,38 @@ class StreamScriptGrouping(unittest.TestCase):
         self.assertIn("printf '\\n__RC__%s\\n' \"$?\"", script)
         self.assertLess(script.index("mkdir -p /run/x"),
                         script.index("__RC__"))
+
+    def test_stderr_is_redirected_before_the_base64_pipe(self):
+        """A failing command's stderr must travel in the stream, not the pane.
+
+        Measured: `ip link add ... type veth peer name ...` failed with
+        `Error: argument "tmp-clients-patch" is wrong: "name" not a valid
+        ifname` on the terminal; the stream held only `__RC__1`, so the reader
+        said "exited 1 and printed nothing" and retried instead of returning
+        the error.
+        """
+        script = main_tdashboard._stream_script("echo A; echo B")
+        self.assertIn("} 2>&1 | base64", script)
+        self.assertLess(script.index("2>&1"), script.index("| base64"))
+
+    @unittest.skipUnless(shutil.which("sh"), "sh not available")
+    def test_stderr_round_trips_through_the_base64_stream(self):
+        script = main_tdashboard._stream_script(
+            "echo visible; echo boom >&2; (exit 3)")
+        result = subprocess.run(["sh", "-c", script],
+                                capture_output=True, text=True)
+        self.assertEqual(result.stderr, "")
+        records = {}
+        for line in result.stdout.splitlines():
+            m = main_tdashboard.STREAM_RECORD.match(line)
+            if m:
+                records[int(m.group(1))] = m.group(3)
+        self.assertTrue(records, "the stream produced no records")
+        decoded = base64.b64decode(
+            "".join(records[i] for i in sorted(records))).decode()
+        self.assertIn("visible", decoded)
+        self.assertIn("boom", decoded)
+        self.assertIn("__RC__3", decoded)
 
 
 class LauncherExited(unittest.TestCase):
