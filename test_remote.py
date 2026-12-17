@@ -162,6 +162,13 @@ class Shim(unittest.TestCase):
         self.assertNotIn('"$@"', text)
         self.assertIn("shlex.quote", text)
         self.assertIn("BatchMode=yes", text)
+        self.assertIn("ControlMaster=auto", text)
+
+    def test_ssh_transport_reuses_one_connection(self):
+        argv = remote.SshTransport("l-portal").argv("true")
+        self.assertIn("ControlMaster=auto", argv)
+        self.assertTrue(any(a.startswith("ControlPath=") for a in argv))
+        self.assertIn("ControlPersist=60", argv)
 
     def test_shim_refuses_default_target(self):
         with self.assertRaises(remote.RemoteError):

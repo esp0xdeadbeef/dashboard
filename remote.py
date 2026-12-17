@@ -40,6 +40,7 @@ import shlex
 import socket
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass, field
 
 # Every call here is local shell builtins plus, at most, one ssh round-trip.
@@ -250,6 +251,26 @@ class LocalTransport:
             raise RemoteError(f"cannot run {argv[0]}: {exc}") from exc
 
 
+def ssh_control_options() -> list[str]:
+    """Reuse one ssh connection for every tmux call in a dashboard run.
+
+    A fresh ssh to a remote target costs ~1 s on this network (measured to
+    100.64.0.14: 0.99-1.16 s per `ssh true`), and reading one console command
+    issues a dozen tmux calls. With a ControlMaster that is ~0.2 s after the
+    first call, which is the difference between ~25 s and ~5 s per probe. The
+    socket lives in a user-private directory and disappears after
+    ControlPersist.
+    """
+    control_dir = os.path.join(
+        tempfile.gettempdir(), f"tmux-dashboard-ssh-{os.getuid()}")
+    os.makedirs(control_dir, mode=0o700, exist_ok=True)
+    return [
+        "-o", "ControlMaster=auto",
+        "-o", f"ControlPath={control_dir}/%C",
+        "-o", "ControlPersist=60",
+    ]
+
+
 class SshTransport:
     """One ssh round-trip per call; argument lists in, completed process out.
 
@@ -265,8 +286,8 @@ class SshTransport:
         self.extra = tuple(extra)
 
     def argv(self, remote_command: str) -> list[str]:
-        return ["ssh", "-o", "BatchMode=yes", *self.extra,
-                self.host, remote_command]
+        return ["ssh", "-o", "BatchMode=yes", *ssh_control_options(),
+                *self.extra, self.host, remote_command]
 
     def run(self, remote_command: str, timeout=DEFAULT_TIMEOUT):
         argv = self.argv(remote_command)
@@ -432,9 +453,11 @@ def make_tmux_shim(target: Target, directory: str) -> str:
             "import os, shlex, sys\n"
             "PREFIX = " + repr(argv) + "\n"
             "HOST = " + repr(target.host or "") + "\n"
+            "SSH_OPTS = " + repr(["-o", "BatchMode=yes",
+                                   *ssh_control_options()]) + "\n"
             "remote = ' '.join([shlex.quote(p) for p in PREFIX]\n"
             "                 + [shlex.quote(a) for a in sys.argv[1:]])\n"
-            "os.execvp('ssh', ['ssh', '-o', 'BatchMode=yes', HOST, remote])\n"
+            "os.execvp('ssh', ['ssh', *SSH_OPTS, HOST, remote])\n"
         )
     else:
         # Local sudo: the real tmux argv, no shell involved at all.
