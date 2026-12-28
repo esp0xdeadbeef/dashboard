@@ -305,6 +305,52 @@ class WaitForMessage(unittest.TestCase):
         # A program printing the marker with no prompt prefix is real output.
         self.assertTrue(main_tdashboard._message_in_output(["M_UP"], "M_UP"))
 
+    def test_wrapped_echo_tail_is_not_program_output(self):
+        # Measured on the cobalt HAT (FS-140/FS-960): a long `pane_stream`
+        # command wraps at the serial console's width and its final row was
+        # exactly ` STREAM..._END`. `wait_untill_msg` took that echo row as
+        # output and returned before the command finished, so pane_stream
+        # captured no records and retried into the raw direct fallback. The
+        # framed command must not spell the waited-for marker literally in its
+        # echoed command text; the shell concatenates adjacent words instead.
+        sent = []
+
+        class FakePane:
+            pane_id = "%0"
+            id = "%0"
+
+        class FakeSource:
+            def run(self, *args):
+                return 0, "", ""
+
+        class Stop(Exception):
+            pass
+
+        def fake_send(pane, keys):
+            sent.append(keys)
+            if keys == "C-m":
+                raise Stop()
+
+        with mock.patch.object(main_tdashboard.compat, "send_keys", fake_send), \
+             mock.patch.object(main_tdashboard, "_wait_for_prompt",
+                               lambda *a, **k: True), \
+             mock.patch.object(main_tdashboard.termstate, "tmux_source",
+                               lambda: FakeSource()), \
+             mock.patch.object(main_tdashboard, "_pane_target",
+                               lambda p: "%0"):
+            try:
+                main_tdashboard.pane_stream(FakePane(), "echo hi", attempts=1)
+            except Stop:
+                pass
+        self.assertTrue(sent)
+        command = sent[0]
+        marker = re.search(r"(STREAM\d+)_START", command).group(1)
+        self.assertNotIn(f"{marker}_END", command)
+        self.assertFalse(main_tdashboard._message_in_output(
+            [command, command[-12:]], f"{marker}_END"))
+        self.assertTrue(main_tdashboard._message_in_output(
+            [f"{marker}_END"], f"{marker}_END"))
+
 
 class TerminalHost(unittest.TestCase):
     """A pane whose foreground program hosts another terminal."""

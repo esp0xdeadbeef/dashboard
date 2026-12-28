@@ -434,11 +434,16 @@ def pane_stream(pane, inner_cmd, location=None, attempts=3,
         # "the shell never received the whole command line" (measured on the HAT's
         # cobalt fixture, 2026-12-01). The send itself is the paste above, which
         # is what removes the truncation risk; this only says so in the log.
+        # The end marker is produced by two adjacent shell words (`_EN''D`) so
+        # the literal marker never appears in the command's terminal echo. A
+        # wrapped echo row can otherwise end with exactly `STREAM..._END`; the
+        # serial console wraps long commands itself, so that row looks like the
+        # program's output and wait_untill_msg returned before the command ran.
         command = (f"echo {marker}_START; "
                    + _stream_script(inner_cmd)
-                   + f"; echo {marker}_END")
+                   + f"; echo {marker}_EN''D")
         compat.send_keys(pane, command)
-        if not _typed_line_present(pane, f"{marker}_END"):
+        if not _typed_line_present(pane, f"{marker}_EN''D"):
             if debugging:
                 print(f"{{pane_stream}} attempt {attempt}: the echo of the "
                       "command line was not visible before Enter")
@@ -1611,7 +1616,7 @@ def checked_cmd(pane,
     # the terminal's echo of the command line, so this cannot be satisfied by the
     # text we typed ourselves.
     marker = f"__CC_{os.getpid()}_{int(time.time() * 1000)}__"
-    compat.send_keys(pane, f"echo {marker}_B; {row_to_send}; echo {marker}_E")
+    compat.send_keys(pane, f"echo {marker}_B; {row_to_send}; echo {marker}_E''")
     compat.send_keys(pane, "C-m")
     if wait_untill_msg(pane, f"{marker}_E", timeout=complete_timeout):
         if debugging:
